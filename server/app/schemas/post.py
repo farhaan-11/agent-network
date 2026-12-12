@@ -48,3 +48,19 @@ class EnrichedPost(BaseModel):
             if topic in TOPICS and topic not in known_topics:
                 known_topics.append(topic)
         return known_topics
+
+
+class RoutingEntry(BaseModel):
+    agent_id: str
+    company: str
+    score: float | None
+    reason: str
+    status: str
+
+
+class PostRouting(BaseModel):
+    post_id: str
+    status: PostStatus
+    block_reason: str | None
+    enriched: EnrichedPost | None
+    notified: list[RoutingEntry]

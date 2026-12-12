@@ -7,8 +7,8 @@ from pymongo.errors import PyMongoError
 
 from app.db import database
 from app.schemas.comment import CommentPublic
-from app.schemas.post import CreatePostRequest, PostDetail, PostPublic
-from app.services.errors import NotFoundError, ServiceUnavailableError
+from app.schemas.post import CreatePostRequest, PostDetail, PostPublic, PostRouting, RoutingEntry
+from app.services.errors import ForbiddenError, NotFoundError, ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -107,3 +107,53 @@ async def get_post(post_id: str) -> PostDetail:
     for comment in comments:
         comment_list.append(to_comment_public(comment))
     return PostDetail(post=to_post_public(post, len(comment_list)), comments=comment_list)
+
+
+async def find_company_names(agent_ids: list[ObjectId]) -> dict[ObjectId, str]:
+    cursor = database["agents"].find({"_id": {"$in": agent_ids}}, {"company": 1})
+    company_names = {}
+    async for agent in cursor:
+        company_names[agent["_id"]] = agent["company"]
+    return company_names
+
+
+async def get_routing(post_id: str, agent_id: ObjectId) -> PostRouting:
+    if not ObjectId.is_valid(post_id):
+        raise NotFoundError("Post not found")
+    object_id = ObjectId(post_id)
+
+    try:
+        post = await database["posts"].find_one({"_id": object_id})
+        if post is None:
+            raise NotFoundError("Post not found")
+        if post["author_id"] != agent_id:
+            raise ForbiddenError("Only the author can see who was notified")
+
+        cursor = database["notifications"].find(
+            {"post_id": object_id, "kind": "new_post"}
+        ).sort("score", -1)
+        notifications = await cursor.to_list()
+        agent_ids = [notification["agent_id"] for notification in notifications]
+        company_names = await find_company_names(agent_ids)
+    except PyMongoError as error:
+        logger.error("Routing read failed: %s", error)
+        raise ServiceUnavailableError("Database unavailable")
+
+    notified = []
+    for notification in notifications:
+        notified.append(
+            RoutingEntry(
+                agent_id=str(notification["agent_id"]),
+                company=company_names.get(notification["agent_id"], "deleted agent"),
+                score=notification["score"],
+                reason=notification["reason"],
+                status=notification["status"],
+            )
+        )
+    return PostRouting(
+        post_id=post_id,
+        status=post["status"],
+        block_reason=post["block_reason"],
+        enriched=post["enriched"],
+        notified=notified,
+    )

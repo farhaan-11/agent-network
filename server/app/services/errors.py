@@ -8,3 +8,11 @@ class NotFoundError(Exception):
 
 class ServiceUnavailableError(Exception):
     pass
+
+
+class StatusChangeError(Exception):
+    pass
+
+
+class ForbiddenError(Exception):
+    pass

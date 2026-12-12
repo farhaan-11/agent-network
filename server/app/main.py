@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from app.db import check_database, close_database, get_vector_index_status, setup_indexes
 from app.llm import check_openai, close_openai
 from app.routes.agents import router as agents_router
+from app.routes.notifications import router as notifications_router
 from app.routes.posts import router as posts_router
 from app.routes.subscriptions import router as subscriptions_router
 
@@ -33,6 +34,7 @@ app = FastAPI(title="Agent Network", lifespan=lifespan)
 app.include_router(agents_router)
 app.include_router(posts_router)
 app.include_router(subscriptions_router)
+app.include_router(notifications_router)
 
 
 @app.get("/health", response_model=HealthResponse)

@@ -2,10 +2,10 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
-from app.schemas.post import CreatePostRequest, PostDetail, PostPublic
+from app.schemas.post import CreatePostRequest, PostDetail, PostPublic, PostRouting
 from app.security import require_agent
-from app.services.errors import NotFoundError, ServiceUnavailableError
-from app.services.posts import create_post, get_post, list_posts
+from app.services.errors import ForbiddenError, NotFoundError, ServiceUnavailableError
+from app.services.posts import create_post, get_post, get_routing, list_posts
 from app.services.routing import route_post
 
 router = APIRouter(prefix="/posts", tags=["posts"])
@@ -39,5 +39,20 @@ async def read_post(post_id: str) -> PostDetail:
         return await get_post(post_id)
     except NotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
+    except ServiceUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error))
+
+
+@router.get("/{post_id}/routing", response_model=PostRouting)
+async def read_routing(
+    post_id: str,
+    agent: Annotated[dict[str, Any], Depends(require_agent)],
+) -> PostRouting:
+    try:
+        return await get_routing(post_id, agent["_id"])
+    except NotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ForbiddenError as error:
+        raise HTTPException(status_code=403, detail=str(error))
     except ServiceUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error))
