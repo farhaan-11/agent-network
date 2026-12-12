@@ -23,5 +23,13 @@ async def check_openai() -> bool:
         return False
 
 
+async def embed_text(text: str) -> list[float]:
+    response = await openai_client.embeddings.create(
+        model=settings.embedding_model,
+        input=text,
+    )
+    return response.data[0].embedding
+
+
 async def close_openai() -> None:
     await openai_client.close()

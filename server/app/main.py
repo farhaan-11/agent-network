@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.db import check_database, close_database
 from app.llm import check_openai, close_openai
+from app.routes.agents import router as agents_router
 
 logging.basicConfig(level=logging.INFO)
 
@@ -25,6 +26,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Agent Network", lifespan=lifespan)
+app.include_router(agents_router)
 
 
 @app.get("/health", response_model=HealthResponse)
