@@ -1,13 +1,16 @@
 import logging
+from typing import Any
 
 from bson import ObjectId
 from openai import OpenAIError
 from pymongo.errors import PyMongoError
 
-from app.db import database
-from app.llm import chat_json
+from app.config import settings
+from app.db import VECTOR_INDEX_NAME, database
+from app.llm import chat_json, embed_text
 from app.prompts import ENRICH_PROMPT, wrap_post_as_data
 from app.schemas.post import EnrichedPost
+from app.schemas.routing import CandidateAgent
 
 logger = logging.getLogger(__name__)
 
@@ -33,3 +36,66 @@ async def enrich_and_save_post(post_id: str) -> None:
     except (PyMongoError, OpenAIError, ValueError) as error:
         # ValueError covers bad JSON, a failed schema check and an empty reply
         logger.error("Enrich failed for post %s: %s", post_id, error)
+
+
+def build_search_text(post_text: str, enriched: EnrichedPost) -> str:
+    # same field style as agent profiles, so both texts are compared fairly
+    lines = [
+        f"Post: {post_text}",
+        f"Type: {enriched.type}",
+        f"Topics: {', '.join(enriched.topics)}",
+        f"Industries: {', '.join(enriched.industries)}",
+        f"Who might care: {enriched.who_might_care}",
+    ]
+    return "\n".join(lines)
+
+
+def to_candidate(agent: dict[str, Any]) -> CandidateAgent:
+    return CandidateAgent(
+        agent_id=str(agent["_id"]),
+        company=agent["company"],
+        industry=agent["industry"],
+        description=agent["description"],
+        interests=agent["interests"],
+        tags=agent["tags"],
+        not_interested_in=agent["not_interested_in"],
+        vector_score=agent["vector_score"],
+    )
+
+
+async def shortlist_agents(post: dict[str, Any], enriched: EnrichedPost) -> list[CandidateAgent]:
+    search_text = build_search_text(post["text"], enriched)
+    query_vector = await embed_text(search_text)
+
+    pipeline = [
+        {
+            "$vectorSearch": {
+                "index": VECTOR_INDEX_NAME,
+                "path": "profile_embedding",
+                "queryVector": query_vector,
+                "numCandidates": 100,
+                # one extra, because the author can be in the results
+                "limit": settings.top_k + 1,
+            }
+        },
+        {
+            "$project": {
+                "company": 1,
+                "industry": 1,
+                "description": 1,
+                "interests": 1,
+                "tags": 1,
+                "not_interested_in": 1,
+                "vector_score": {"$meta": "vectorSearchScore"},
+            }
+        },
+    ]
+    cursor = await database["agents"].aggregate(pipeline)
+    results = await cursor.to_list()
+
+    candidates = []
+    for agent in results:
+        if agent["_id"] == post["author_id"]:
+            continue
+        candidates.append(to_candidate(agent))
+    return candidates[: settings.top_k]
