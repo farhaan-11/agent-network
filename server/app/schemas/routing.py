@@ -25,5 +25,10 @@ class JudgeOutput(BaseModel):
 class RelevantAgent(BaseModel):
     agent_id: str
     company: str
-    score: float
+    score: float | None  # None = follower, the judge did not score it
     reason: str
+
+
+class TopicSubscribers(BaseModel):
+    followers: dict[str, str] = {}  # agent_id -> followed topic
+    muted_agent_ids: set[str] = set()

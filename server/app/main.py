@@ -10,6 +10,7 @@ from app.db import check_database, close_database, get_vector_index_status, setu
 from app.llm import check_openai, close_openai
 from app.routes.agents import router as agents_router
 from app.routes.posts import router as posts_router
+from app.routes.subscriptions import router as subscriptions_router
 
 logging.basicConfig(level=logging.INFO)
 
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Agent Network", lifespan=lifespan)
 app.include_router(agents_router)
 app.include_router(posts_router)
+app.include_router(subscriptions_router)
 
 
 @app.get("/health", response_model=HealthResponse)

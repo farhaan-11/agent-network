@@ -11,7 +11,7 @@ from app.db import VECTOR_INDEX_NAME, database
 from app.llm import chat_json, embed_text
 from app.prompts import ENRICH_PROMPT, JUDGE_PROMPT, build_judge_input, wrap_post_as_data
 from app.schemas.post import EnrichedPost
-from app.schemas.routing import CandidateAgent, JudgeOutput, RelevantAgent
+from app.schemas.routing import CandidateAgent, JudgeOutput, RelevantAgent, TopicSubscribers
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,11 @@ def to_candidate(agent: dict[str, Any]) -> CandidateAgent:
     )
 
 
-async def shortlist_agents(post: dict[str, Any], enriched: EnrichedPost) -> list[CandidateAgent]:
+async def shortlist_agents(
+    post: dict[str, Any],
+    enriched: EnrichedPost,
+    excluded_agent_ids: set[str],
+) -> list[CandidateAgent]:
     search_text = build_search_text(post["text"], enriched)
     query_vector = await embed_text(search_text)
 
@@ -60,8 +64,8 @@ async def shortlist_agents(post: dict[str, Any], enriched: EnrichedPost) -> list
                 "path": "profile_embedding",
                 "queryVector": query_vector,
                 "numCandidates": 100,
-                # one extra, because the author can be in the results
-                "limit": settings.top_k + 1,
+                # extra room, because excluded agents can be in the results
+                "limit": settings.top_k + len(excluded_agent_ids),
             }
         },
         {
@@ -81,7 +85,7 @@ async def shortlist_agents(post: dict[str, Any], enriched: EnrichedPost) -> list
 
     candidates = []
     for agent in results:
-        if agent["_id"] == post["author_id"]:
+        if str(agent["_id"]) in excluded_agent_ids:
             continue
         candidates.append(to_candidate(agent))
     return candidates[: settings.top_k]
@@ -128,6 +132,48 @@ async def judge_candidates(
             )
         )
     return relevant_agents
+
+
+async def find_subscribers(topics: list[str], author_id: ObjectId) -> TopicSubscribers:
+    subscribers = TopicSubscribers()
+    if not topics:
+        return subscribers
+
+    cursor = database["subscriptions"].find({"topic": {"$in": topics}})
+    async for subscription in cursor:
+        agent_id = str(subscription["agent_id"])
+        if subscription["mode"] == "mute":
+            subscribers.muted_agent_ids.add(agent_id)
+        else:
+            subscribers.followers[agent_id] = subscription["topic"]
+
+    # mute wins over follow
+    for agent_id in subscribers.muted_agent_ids:
+        subscribers.followers.pop(agent_id, None)
+    subscribers.followers.pop(str(author_id), None)
+    return subscribers
+
+
+async def build_follower_agents(followers: dict[str, str]) -> list[RelevantAgent]:
+    if not followers:
+        return []
+    follower_ids = []
+    for agent_id in followers:
+        follower_ids.append(ObjectId(agent_id))
+
+    follower_agents = []
+    cursor = database["agents"].find({"_id": {"$in": follower_ids}}, {"company": 1})
+    async for agent in cursor:
+        agent_id = str(agent["_id"])
+        follower_agents.append(
+            RelevantAgent(
+                agent_id=agent_id,
+                company=agent["company"],
+                score=None,
+                reason=f"follows {followers[agent_id]}",
+            )
+        )
+    return follower_agents
 
 
 async def update_post(post_id: ObjectId, fields: dict[str, Any]) -> None:
@@ -199,11 +245,18 @@ async def run_routing(post_id: ObjectId) -> None:
         await update_post(post_id, {"status": "blocked", "block_reason": block_reason})
         return
 
-    candidates = await shortlist_agents(post, enriched)
-    relevant_agents = await judge_candidates(
+    subscribers = await find_subscribers(enriched.topics, post["author_id"])
+    follower_agents = await build_follower_agents(subscribers.followers)
+
+    excluded_agent_ids = set(subscribers.muted_agent_ids)
+    excluded_agent_ids.update(subscribers.followers.keys())
+    excluded_agent_ids.add(str(post["author_id"]))
+
+    candidates = await shortlist_agents(post, enriched, excluded_agent_ids)
+    judged_agents = await judge_candidates(
         post["text"], author["company"], author["industry"], enriched, candidates
     )
-    sent_count = await send_notifications(post_id, relevant_agents)
+    sent_count = await send_notifications(post_id, follower_agents + judged_agents)
 
     await update_post(post_id, {"status": "routed", "routed_at": datetime.now(timezone.utc)})
     logger.info("Post %s routed, %s notifications sent", post_id, sent_count)
