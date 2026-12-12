@@ -1,4 +1,6 @@
+import json
 import logging
+from typing import Any
 
 from openai import AsyncOpenAI, OpenAIError
 
@@ -29,6 +31,22 @@ async def embed_text(text: str) -> list[float]:
         input=text,
     )
     return response.data[0].embedding
+
+
+async def chat_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
+    response = await openai_client.chat.completions.create(
+        model=settings.chat_model,
+        temperature=0,
+        response_format={"type": "json_object"},
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    )
+    content = response.choices[0].message.content
+    if content is None:
+        raise ValueError("Model returned an empty reply")
+    return json.loads(content)
 
 
 async def close_openai() -> None:

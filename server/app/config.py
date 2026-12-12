@@ -28,3 +28,18 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+TOPICS: list[str] = [
+    "payments",
+    "cards",
+    "banking",
+    "loans",
+    "food_delivery",
+    "ecommerce",
+    "fashion",
+    "mobility",
+    "automobile",
+    "telecom",
+    "festive_sale",
+    "market_news",
+]

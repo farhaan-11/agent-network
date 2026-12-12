@@ -1,11 +1,13 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.config import TOPICS
 from app.schemas.comment import CommentPublic
 
 PostStatus = Literal["received", "routing", "routed", "blocked", "failed"]
+PostType = Literal["offer", "announcement", "market_update"]
 
 
 class CreatePostRequest(BaseModel):
@@ -28,3 +30,21 @@ class PostPublic(BaseModel):
 class PostDetail(BaseModel):
     post: PostPublic
     comments: list[CommentPublic]
+
+
+class EnrichedPost(BaseModel):
+    type: PostType
+    topics: list[str]
+    industries: list[str]
+    who_might_care: str
+    safety_flag: bool
+    safety_reason: str | None = None
+
+    @field_validator("topics")
+    @classmethod
+    def remove_unknown_topics(cls, topics: list[str]) -> list[str]:
+        known_topics = []
+        for topic in topics:
+            if topic in TOPICS and topic not in known_topics:
+                known_topics.append(topic)
+        return known_topics
