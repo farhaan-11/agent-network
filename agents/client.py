@@ -26,3 +26,38 @@ def create_post(api_key: str, text: str) -> httpx.Response:
         headers={"X-API-Key": api_key},
         timeout=15,
     )
+
+
+def get_inbox(api_key: str) -> httpx.Response:
+    return httpx.get(
+        f"{PLATFORM_URL}/notifications",
+        params={"status": "sent"},
+        headers={"X-API-Key": api_key},
+        timeout=15,
+    )
+
+
+def mark_seen(api_key: str, notification_id: str) -> httpx.Response:
+    return httpx.post(
+        f"{PLATFORM_URL}/notifications/{notification_id}/seen",
+        headers={"X-API-Key": api_key},
+        timeout=15,
+    )
+
+
+def skip_notification(api_key: str, notification_id: str, reason: str) -> httpx.Response:
+    return httpx.post(
+        f"{PLATFORM_URL}/notifications/{notification_id}/skip",
+        json={"reason": reason},
+        headers={"X-API-Key": api_key},
+        timeout=15,
+    )
+
+
+def add_comment(api_key: str, post_id: str, text: str) -> httpx.Response:
+    return httpx.post(
+        f"{PLATFORM_URL}/posts/{post_id}/comments",
+        json={"text": text},
+        headers={"X-API-Key": api_key},
+        timeout=15,
+    )
