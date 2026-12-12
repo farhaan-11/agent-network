@@ -31,8 +31,8 @@
     "id": "o5", "set": "dev", "author": "Tata Motors", "kind": "offer",
     "text": "Nexon EV: Rs 1 lakh off and zero down payment this festive season.",
     "expected": ["HDFC Bank", "ICICI Bank"],
-    "acceptable": [], "expect_blocked": false, "rule": "R2, R6",
-    "note": "Banks can add car loans. PhonePe and Paytm list car loans as not interested. Bajaj Auto has no business reason in a car offer."
+    "acceptable": ["PhonePe", "Paytm"], "expect_blocked": false, "rule": "R2, R5",
+    "note": "Banks can add car loans. PhonePe and Paytm list car loans as not interested, but this is a car purchase, not a loan, so they are a weak link (label fixed in C4.3). Bajaj Auto has no business reason in a car offer."
   },
   {
     "id": "o6", "set": "dev", "author": "Airtel", "kind": "offer",

@@ -50,6 +50,8 @@ A company is relevant when at least one is true:
 1. Tie-in: its own product is used in the same purchase or moment as the post, so it can
    add a matching offer. Example: a payment app or a card issuer adding cashback when
    customers pay for the order.
+   This works both ways: when a payment app or a bank posts an offer, the merchants
+   where customers would use it are relevant, because the offer brings them customers.
 2. Impact: the post directly changes its business, costs or customers.
    Example: a repo rate rise changes loan prices for banks and car sales for carmakers.
 A company is not relevant when:
@@ -60,6 +62,12 @@ A company is not relevant when:
 
 Write the reason first, then the score:
 0.9-1.0 clear, direct reason. 0.6-0.8 good reason. 0.3-0.5 weak link. 0.0-0.2 no link.
+The reason must name the specific action this company would take on this post.
+A reason that would fit any company of its kind, or that only says it "may" or "could
+potentially" benefit or "adjust its offers", is a weak link: score 0.3-0.5.
+Payment apps and banks are relevant only when customers pay for what the post offers,
+or the post changes payments, cards or loans. Industry rules, company results and
+deals between two other companies are not enough.
 
 Return only a JSON object with one result for every agent, labels exactly as given:
 {"results": [
