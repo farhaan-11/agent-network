@@ -1,9 +1,10 @@
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from bson import ObjectId
 from openai import OpenAIError
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.config import settings
 from app.db import VECTOR_INDEX_NAME, database
@@ -14,28 +15,13 @@ from app.schemas.routing import CandidateAgent, JudgeOutput, RelevantAgent
 
 logger = logging.getLogger(__name__)
 
+MAX_ATTEMPTS: int = 2
+
 
 async def analyze_post_text(post_text: str) -> EnrichedPost:
     user_prompt = wrap_post_as_data(post_text)
     llm_output = await chat_json(ENRICH_PROMPT, user_prompt)
     return EnrichedPost.model_validate(llm_output)
-
-
-async def enrich_and_save_post(post_id: str) -> None:
-    object_id = ObjectId(post_id)
-    try:
-        post = await database["posts"].find_one({"_id": object_id})
-        if post is None:
-            logger.error("Post %s not found for enrich", post_id)
-            return
-        enriched = await analyze_post_text(post["text"])
-        await database["posts"].update_one(
-            {"_id": object_id},
-            {"$set": {"enriched": enriched.model_dump()}},
-        )
-    except (PyMongoError, OpenAIError, ValueError) as error:
-        # ValueError covers bad JSON, a failed schema check and an empty reply
-        logger.error("Enrich failed for post %s: %s", post_id, error)
 
 
 def build_search_text(post_text: str, enriched: EnrichedPost) -> str:
@@ -142,3 +128,99 @@ async def judge_candidates(
             )
         )
     return relevant_agents
+
+
+async def update_post(post_id: ObjectId, fields: dict[str, Any]) -> None:
+    await database["posts"].update_one({"_id": post_id}, {"$set": fields})
+
+
+async def find_author(author_id: ObjectId) -> dict[str, Any]:
+    author = await database["agents"].find_one(
+        {"_id": author_id}, {"company": 1, "industry": 1}
+    )
+    if author is None:
+        raise ValueError("Author not found")
+    return author
+
+
+async def is_under_daily_cap(agent_id: ObjectId) -> bool:
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    sent_count = await database["notifications"].count_documents(
+        {"agent_id": agent_id, "kind": "new_post", "created_at": {"$gte": since}}
+    )
+    return sent_count < settings.daily_notification_cap
+
+
+def build_notification(agent: RelevantAgent, post_id: ObjectId) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    return {
+        "agent_id": ObjectId(agent.agent_id),
+        "post_id": post_id,
+        "kind": "new_post",
+        "score": agent.score,
+        "reason": agent.reason,
+        "status": "sent",
+        "skip_reason": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+async def save_notification(notification: dict[str, Any]) -> bool:
+    try:
+        await database["notifications"].insert_one(notification)
+        return True
+    except DuplicateKeyError:
+        # already saved by an earlier attempt of the same post
+        return False
+
+
+async def send_notifications(post_id: ObjectId, relevant_agents: list[RelevantAgent]) -> int:
+    sent_count = 0
+    for agent in relevant_agents:
+        if not await is_under_daily_cap(ObjectId(agent.agent_id)):
+            logger.info("%s is at the daily cap, skipped for post %s", agent.company, post_id)
+            continue
+        if await save_notification(build_notification(agent, post_id)):
+            sent_count += 1
+    return sent_count
+
+
+async def run_routing(post_id: ObjectId) -> None:
+    post = await database["posts"].find_one({"_id": post_id})
+    if post is None:
+        raise ValueError("Post not found")
+    author = await find_author(post["author_id"])
+
+    enriched = await analyze_post_text(post["text"])
+    await update_post(post_id, {"enriched": enriched.model_dump()})
+    if enriched.safety_flag:
+        block_reason = enriched.safety_reason or "Flagged as unsafe"
+        await update_post(post_id, {"status": "blocked", "block_reason": block_reason})
+        return
+
+    candidates = await shortlist_agents(post, enriched)
+    relevant_agents = await judge_candidates(
+        post["text"], author["company"], author["industry"], enriched, candidates
+    )
+    sent_count = await send_notifications(post_id, relevant_agents)
+
+    await update_post(post_id, {"status": "routed", "routed_at": datetime.now(timezone.utc)})
+    logger.info("Post %s routed, %s notifications sent", post_id, sent_count)
+
+
+async def route_post(post_id: str) -> None:
+    object_id = ObjectId(post_id)
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            await update_post(object_id, {"status": "routing"})
+            await run_routing(object_id)
+            return
+        except (PyMongoError, OpenAIError, ValueError) as error:
+            # ValueError covers bad JSON, a failed schema check and a missing post or author
+            logger.error("Routing attempt %s failed for post %s: %s", attempt, post_id, error)
+
+    try:
+        await update_post(object_id, {"status": "failed"})
+    except PyMongoError as error:
+        logger.error("Could not mark post %s as failed: %s", post_id, error)

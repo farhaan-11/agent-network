@@ -6,7 +6,7 @@ from app.schemas.post import CreatePostRequest, PostDetail, PostPublic
 from app.security import require_agent
 from app.services.errors import NotFoundError, ServiceUnavailableError
 from app.services.posts import create_post, get_post, list_posts
-from app.services.routing import enrich_and_save_post
+from app.services.routing import route_post
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 
@@ -21,7 +21,7 @@ async def create(
         post = await create_post(author, request)
     except ServiceUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error))
-    background_tasks.add_task(enrich_and_save_post, post.id)
+    background_tasks.add_task(route_post, post.id)
     return post
 
 
