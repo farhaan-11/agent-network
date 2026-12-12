@@ -8,9 +8,9 @@ from pymongo.errors import PyMongoError
 from app.config import settings
 from app.db import VECTOR_INDEX_NAME, database
 from app.llm import chat_json, embed_text
-from app.prompts import ENRICH_PROMPT, wrap_post_as_data
+from app.prompts import ENRICH_PROMPT, JUDGE_PROMPT, build_judge_input, wrap_post_as_data
 from app.schemas.post import EnrichedPost
-from app.schemas.routing import CandidateAgent
+from app.schemas.routing import CandidateAgent, JudgeOutput, RelevantAgent
 
 logger = logging.getLogger(__name__)
 
@@ -99,3 +99,46 @@ async def shortlist_agents(post: dict[str, Any], enriched: EnrichedPost) -> list
             continue
         candidates.append(to_candidate(agent))
     return candidates[: settings.top_k]
+
+
+def label_candidates(candidates: list[CandidateAgent]) -> dict[str, CandidateAgent]:
+    labeled_candidates = {}
+    for number, candidate in enumerate(candidates, start=1):
+        labeled_candidates[f"agent_{number}"] = candidate
+    return labeled_candidates
+
+
+async def judge_candidates(
+    post_text: str,
+    author_company: str,
+    author_industry: str,
+    enriched: EnrichedPost,
+    candidates: list[CandidateAgent],
+) -> list[RelevantAgent]:
+    if not candidates:
+        return []
+
+    labeled_candidates = label_candidates(candidates)
+    user_prompt = build_judge_input(
+        post_text, author_company, author_industry, enriched, labeled_candidates
+    )
+    llm_output = await chat_json(JUDGE_PROMPT, user_prompt)
+    judge_output = JudgeOutput.model_validate(llm_output)
+
+    relevant_agents = []
+    for result in judge_output.results:
+        # pop: an unknown or repeated label finds nothing and is skipped
+        candidate = labeled_candidates.pop(result.agent_label, None)
+        if candidate is None:
+            continue
+        if result.score < settings.relevance_threshold:
+            continue
+        relevant_agents.append(
+            RelevantAgent(
+                agent_id=candidate.agent_id,
+                company=candidate.company,
+                score=result.score,
+                reason=result.reason,
+            )
+        )
+    return relevant_agents

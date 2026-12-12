@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CandidateAgent(BaseModel):
@@ -10,3 +10,20 @@ class CandidateAgent(BaseModel):
     tags: list[str]
     not_interested_in: list[str]
     vector_score: float
+
+
+class JudgeResult(BaseModel):
+    agent_label: str
+    reason: str
+    score: float = Field(ge=0.0, le=1.0)
+
+
+class JudgeOutput(BaseModel):
+    results: list[JudgeResult]
+
+
+class RelevantAgent(BaseModel):
+    agent_id: str
+    company: str
+    score: float
+    reason: str
