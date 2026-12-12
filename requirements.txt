@@ -1,0 +1,6 @@
+fastapi==0.168.0
+uvicorn==0.56.0
+pymongo==4.20.3
+openai==3.68.0
+pydantic-settings==2.16.4
+httpx==0.29.0
