@@ -12,3 +12,6 @@ agents/keys.json
 # docs stay local, only README goes to GitHub
 *.md
 !README.md
+
+# assignment brief, local only
+*.pdf
