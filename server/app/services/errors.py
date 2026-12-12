@@ -16,3 +16,7 @@ class StatusChangeError(Exception):
 
 class ForbiddenError(Exception):
     pass
+
+
+class PostClosedError(Exception):
+    pass
