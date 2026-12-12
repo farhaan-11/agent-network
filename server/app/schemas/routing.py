@@ -62,7 +62,7 @@ class RoutePreviewResponse(BaseModel):
     author_company: str
     blocked: bool
     block_reason: str | None
-    enriched: EnrichedPost
+    enriched: EnrichedPost | None  # None when moderation blocked the post before enrich
     top_k: int
     threshold: float
     candidates: list[PreviewCandidate]  # shortlist order, best vector match first

@@ -22,6 +22,7 @@ from app.schemas.routing import (
     TopicSubscribers,
 )
 from app.services.errors import NotFoundError, ServiceUnavailableError
+from app.services.moderation import find_abuse_reason
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +263,13 @@ async def run_routing(post_id: ObjectId) -> None:
         raise ValueError("Post not found")
     author = await find_author(post["author_id"])
 
+    # abuse check runs first, so a blocked post costs no enrich call
+    abuse_reason = await find_abuse_reason(post["text"])
+    if abuse_reason is not None:
+        await update_post(post_id, {"status": "blocked", "block_reason": abuse_reason})
+        logger.info("Post %s blocked by moderation: %s", post_id, abuse_reason)
+        return
+
     enriched = await analyze_post_text(post["text"])
     await update_post(post_id, {"enriched": enriched.model_dump()})
     if enriched.safety_flag:
@@ -352,6 +360,18 @@ async def preview_routing(request: RoutePreviewRequest) -> RoutePreviewResponse:
         raise NotFoundError("Author not found")
 
     try:
+        abuse_reason = await find_abuse_reason(request.text)
+        if abuse_reason is not None:
+            return RoutePreviewResponse(
+                author_company=author["company"],
+                blocked=True,
+                block_reason=abuse_reason,
+                enriched=None,
+                top_k=settings.top_k,
+                threshold=settings.relevance_threshold,
+                candidates=[],
+            )
+
         enriched = await analyze_post_text(request.text)
         if enriched.safety_flag:
             return RoutePreviewResponse(

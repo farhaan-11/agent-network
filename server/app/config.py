@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     db_name: str = "agent_network"
     chat_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
+    moderation_model: str = "omni-moderation-latest"
 
     top_k: int = 10
     relevance_threshold: float = Field(default=0.6, ge=0.0, le=1.0)

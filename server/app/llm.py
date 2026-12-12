@@ -49,5 +49,24 @@ async def chat_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
     return json.loads(content)
 
 
+async def moderate_text(text: str) -> list[str]:
+    response = await openai_client.moderations.create(
+        model=settings.moderation_model,
+        input=text,
+    )
+    result = response.results[0]
+    if not result.flagged:
+        return []
+
+    flagged_categories: list[str] = []
+    all_categories = result.categories.model_dump(by_alias=True)
+    for category_name, is_flagged in all_categories.items():
+        if is_flagged:
+            flagged_categories.append(category_name)
+    if not flagged_categories:
+        flagged_categories.append("unsafe")
+    return flagged_categories
+
+
 async def close_openai() -> None:
     await openai_client.close()
