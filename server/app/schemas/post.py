@@ -64,3 +64,8 @@ class PostRouting(BaseModel):
     block_reason: str | None
     enriched: EnrichedPost | None
     notified: list[RoutingEntry]
+
+
+class RerouteResponse(BaseModel):
+    post_id: str
+    status: PostStatus

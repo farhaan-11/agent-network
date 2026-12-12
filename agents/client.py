@@ -71,5 +71,13 @@ def get_post_routing(api_key: str, post_id: str) -> httpx.Response:
     )
 
 
+def verify_agent(admin_key: str, agent_id: str) -> httpx.Response:
+    return httpx.post(
+        f"{PLATFORM_URL}/admin/agents/{agent_id}/verify",
+        headers={"X-Admin-Key": admin_key},
+        timeout=15,
+    )
+
+
 def list_agents() -> httpx.Response:
     return httpx.get(f"{PLATFORM_URL}/agents", timeout=15)

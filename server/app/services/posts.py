@@ -14,6 +14,7 @@ from app.services.errors import (
     NotFoundError,
     RateLimitError,
     ServiceUnavailableError,
+    StatusChangeError,
 )
 
 logger = logging.getLogger(__name__)
@@ -182,3 +183,26 @@ async def get_routing(post_id: str, agent_id: ObjectId) -> PostRouting:
         enriched=post["enriched"],
         notified=notified,
     )
+
+
+async def claim_failed_post(post_id: str) -> None:
+    if not ObjectId.is_valid(post_id):
+        raise NotFoundError("Post not found")
+    object_id = ObjectId(post_id)
+
+    try:
+        # one atomic update, so two reroute clicks start routing only once
+        claimed = await database["posts"].find_one_and_update(
+            {"_id": object_id, "status": "failed"},
+            {"$set": {"status": "routing"}},
+        )
+        if claimed is not None:
+            return
+        post = await database["posts"].find_one({"_id": object_id}, {"status": 1})
+    except PyMongoError as error:
+        logger.error("Reroute claim failed: %s", error)
+        raise ServiceUnavailableError("Database unavailable")
+
+    if post is None:
+        raise NotFoundError("Post not found")
+    raise StatusChangeError(f"Only failed posts can be rerouted, this post is {post['status']}")

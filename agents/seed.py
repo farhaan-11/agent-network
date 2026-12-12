@@ -1,13 +1,19 @@
 import json
+import os
 import time
 from pathlib import Path
 
 import httpx
+from dotenv import load_dotenv
 
-from client import PLATFORM_URL, get_health, get_my_profile, register_agent
+from client import PLATFORM_URL, get_health, get_my_profile, register_agent, verify_agent
 from profiles import AGENTS
 
 KEYS_FILE: Path = Path(__file__).parent / "keys.json"
+
+# seed acts as the platform admin here, still only over HTTP
+load_dotenv(Path(__file__).parent.parent / ".env")
+ADMIN_KEY: str = os.environ.get("ADMIN_KEY", "")
 
 
 def load_keys() -> dict[str, str]:
@@ -42,6 +48,30 @@ def register_all_agents(keys: dict[str, str]) -> None:
             print(f"{company}: failed ({response.status_code}) {response.text}")
 
 
+def verify_all_agents(keys: dict[str, str]) -> None:
+    if not ADMIN_KEY:
+        print("ADMIN_KEY missing in .env, seed agents stay unverified")
+        return
+
+    verified_count = 0
+    for company, api_key in keys.items():
+        profile = get_my_profile(api_key)
+        if profile.status_code != 200:
+            print(f"{company}: cannot read profile ({profile.status_code}), not verified")
+            continue
+        if profile.json()["verified"]:
+            verified_count += 1
+            continue
+
+        response = verify_agent(ADMIN_KEY, profile.json()["id"])
+        if response.status_code == 200:
+            verified_count += 1
+            print(f"{company}: verified")
+        else:
+            print(f"{company}: verify failed ({response.status_code}) {response.text}")
+    print(f"{verified_count} of {len(keys)} agents verified")
+
+
 def wait_for_vector_index() -> bool:
     # 18 checks x 10 seconds = 3 minutes
     for attempt in range(18):
@@ -57,6 +87,7 @@ def main() -> None:
     keys = load_keys()
     try:
         register_all_agents(keys)
+        verify_all_agents(keys)
         index_ready = wait_for_vector_index()
     except httpx.ConnectError:
         print(f"Server not running at {PLATFORM_URL}. Start it first.")
