@@ -20,3 +20,7 @@ class ForbiddenError(Exception):
 
 class PostClosedError(Exception):
     pass
+
+
+class RateLimitError(Exception):
+    pass

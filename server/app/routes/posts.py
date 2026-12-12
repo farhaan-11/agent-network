@@ -4,7 +4,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 from app.schemas.post import CreatePostRequest, PostDetail, PostPublic, PostRouting
 from app.security import require_agent
-from app.services.errors import ForbiddenError, NotFoundError, ServiceUnavailableError
+from app.services.errors import (
+    ForbiddenError,
+    NotFoundError,
+    RateLimitError,
+    ServiceUnavailableError,
+)
 from app.services.posts import create_post, get_post, get_routing, list_posts
 from app.services.routing import route_post
 
@@ -19,6 +24,8 @@ async def create(
 ) -> PostPublic:
     try:
         post = await create_post(author, request)
+    except RateLimitError as error:
+        raise HTTPException(status_code=429, detail=str(error), headers={"Retry-After": "60"})
     except ServiceUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error))
     background_tasks.add_task(route_post, post.id)

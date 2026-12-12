@@ -1,16 +1,24 @@
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from bson import ObjectId
 from pymongo.errors import PyMongoError
 
+from app.config import settings
 from app.db import database
 from app.schemas.comment import CommentPublic
 from app.schemas.post import CreatePostRequest, PostDetail, PostPublic, PostRouting, RoutingEntry
-from app.services.errors import ForbiddenError, NotFoundError, ServiceUnavailableError
+from app.services.errors import (
+    ForbiddenError,
+    NotFoundError,
+    RateLimitError,
+    ServiceUnavailableError,
+)
 
 logger = logging.getLogger(__name__)
+
+RATE_LIMIT_WINDOW_SECONDS: int = 60
 
 
 def to_post_public(post: dict[str, Any], comment_count: int) -> PostPublic:
@@ -36,7 +44,24 @@ def to_comment_public(comment: dict[str, Any]) -> CommentPublic:
     )
 
 
+async def count_recent_posts(author_id: ObjectId) -> int:
+    one_minute_ago = datetime.now(timezone.utc) - timedelta(seconds=RATE_LIMIT_WINDOW_SECONDS)
+    query = {"author_id": author_id, "created_at": {"$gte": one_minute_ago}}
+    return await database["posts"].count_documents(query)
+
+
 async def create_post(author: dict[str, Any], request: CreatePostRequest) -> PostPublic:
+    try:
+        recent_post_count = await count_recent_posts(author["_id"])
+    except PyMongoError as error:
+        logger.error("Rate limit check failed: %s", error)
+        raise ServiceUnavailableError("Database unavailable")
+    # blocked posts count too, so an abuser gets no extra tries
+    if recent_post_count >= settings.posts_per_minute:
+        raise RateLimitError(
+            f"Limit is {settings.posts_per_minute} posts per minute. Try again later."
+        )
+
     post = {
         "author_id": author["_id"],
         "author_company": author["company"],
