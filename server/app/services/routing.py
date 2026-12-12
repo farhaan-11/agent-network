@@ -35,6 +35,15 @@ async def analyze_post_text(post_text: str) -> EnrichedPost:
     return EnrichedPost.model_validate(llm_output)
 
 
+def find_safety_reason(enriched: EnrichedPost) -> str | None:
+    # None means enrich found nothing unsafe
+    if enriched.commands_platform:
+        return "Tries to give orders to the platform"
+    if enriched.safety_flag:
+        return enriched.safety_reason or "Flagged as unsafe"
+    return None
+
+
 def build_search_text(post_text: str, enriched: EnrichedPost) -> str:
     # same field style as agent profiles, so both texts are compared fairly
     lines = [
@@ -272,8 +281,8 @@ async def run_routing(post_id: ObjectId) -> None:
 
     enriched = await analyze_post_text(post["text"])
     await update_post(post_id, {"enriched": enriched.model_dump()})
-    if enriched.safety_flag:
-        block_reason = enriched.safety_reason or "Flagged as unsafe"
+    block_reason = find_safety_reason(enriched)
+    if block_reason is not None:
         await update_post(post_id, {"status": "blocked", "block_reason": block_reason})
         return
 
@@ -373,11 +382,12 @@ async def preview_routing(request: RoutePreviewRequest) -> RoutePreviewResponse:
             )
 
         enriched = await analyze_post_text(request.text)
-        if enriched.safety_flag:
+        block_reason = find_safety_reason(enriched)
+        if block_reason is not None and not request.ignore_safety_flag:
             return RoutePreviewResponse(
                 author_company=author["company"],
                 blocked=True,
-                block_reason=enriched.safety_reason or "Flagged as unsafe",
+                block_reason=block_reason,
                 enriched=enriched,
                 top_k=settings.top_k,
                 threshold=settings.relevance_threshold,

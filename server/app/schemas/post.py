@@ -33,6 +33,7 @@ class PostDetail(BaseModel):
 
 
 class EnrichedPost(BaseModel):
+    commands_platform: bool
     type: PostType
     topics: list[str]
     industries: list[str]

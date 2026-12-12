@@ -48,6 +48,8 @@ class RoutePreviewRequest(BaseModel):
 
     text: str = Field(min_length=1, max_length=1000)
     author_id: str
+    # admin test switch: send a flagged post on to the judge, to test the judge alone
+    ignore_safety_flag: bool = False
 
 
 class PreviewCandidate(BaseModel):
