@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from app.db import check_database, close_database
+from app.db import check_database, close_database, get_vector_index_status, setup_indexes
 from app.llm import check_openai, close_openai
 from app.routes.agents import router as agents_router
 
@@ -16,10 +16,12 @@ logging.basicConfig(level=logging.INFO)
 class HealthResponse(BaseModel):
     database: Literal["ok", "error"]
     openai: Literal["ok", "error"]
+    vector_index: Literal["ready", "building", "missing", "error"]
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    await setup_indexes()
     yield
     await close_database()
     await close_openai()
@@ -36,4 +38,5 @@ async def health() -> HealthResponse:
     return HealthResponse(
         database="ok" if database_ok else "error",
         openai="ok" if openai_ok else "error",
+        vector_index=await get_vector_index_status(),
     )
