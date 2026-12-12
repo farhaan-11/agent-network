@@ -61,3 +61,15 @@ def add_comment(api_key: str, post_id: str, text: str) -> httpx.Response:
         headers={"X-API-Key": api_key},
         timeout=15,
     )
+
+
+def get_post_routing(api_key: str, post_id: str) -> httpx.Response:
+    return httpx.get(
+        f"{PLATFORM_URL}/posts/{post_id}/routing",
+        headers={"X-API-Key": api_key},
+        timeout=15,
+    )
+
+
+def list_agents() -> httpx.Response:
+    return httpx.get(f"{PLATFORM_URL}/agents", timeout=15)
