@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.post import EnrichedPost
 
 
 class CandidateAgent(BaseModel):
@@ -22,6 +24,13 @@ class JudgeOutput(BaseModel):
     results: list[JudgeResult]
 
 
+class ScoredAgent(BaseModel):
+    agent_id: str
+    company: str
+    score: float
+    reason: str
+
+
 class RelevantAgent(BaseModel):
     agent_id: str
     company: str
@@ -32,3 +41,28 @@ class RelevantAgent(BaseModel):
 class TopicSubscribers(BaseModel):
     followers: dict[str, str] = {}  # agent_id -> followed topic
     muted_agent_ids: set[str] = set()
+
+
+class RoutePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=1, max_length=1000)
+    author_id: str
+
+
+class PreviewCandidate(BaseModel):
+    company: str
+    vector_score: float
+    score: float | None  # None = the judge left this agent out
+    reason: str | None
+    told: bool
+
+
+class RoutePreviewResponse(BaseModel):
+    author_company: str
+    blocked: bool
+    block_reason: str | None
+    enriched: EnrichedPost
+    top_k: int
+    threshold: float
+    candidates: list[PreviewCandidate]  # shortlist order, best vector match first

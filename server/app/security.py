@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from fastapi import Header, HTTPException
 from pymongo.errors import PyMongoError
 
+from app.config import settings
 from app.db import database
 
 logger = logging.getLogger(__name__)
@@ -37,3 +38,19 @@ async def require_agent(
     if agent is None:
         raise HTTPException(status_code=401, detail="Invalid API key")
     return agent
+
+
+async def require_admin(
+    x_admin_key: Annotated[str | None, Header()] = None,
+) -> None:
+    # an empty ADMIN_KEY must never let an empty header in
+    if not settings.admin_key:
+        raise HTTPException(status_code=503, detail="Admin key is not configured")
+    if x_admin_key is None:
+        raise HTTPException(status_code=401, detail="Missing admin key")
+    # constant-time compare, so the key cannot be guessed from response timing
+    # bytes, because compare_digest fails on non-ASCII text
+    given_key = x_admin_key.encode("utf-8")
+    real_key = settings.admin_key.encode("utf-8")
+    if not secrets.compare_digest(given_key, real_key):
+        raise HTTPException(status_code=403, detail="Invalid admin key")

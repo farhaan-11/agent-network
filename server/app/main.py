@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.db import check_database, close_database, get_vector_index_status, setup_indexes
 from app.llm import check_openai, close_openai
+from app.routes.admin import router as admin_router
 from app.routes.agents import router as agents_router
 from app.routes.comments import router as comments_router
 from app.routes.notifications import router as notifications_router
@@ -37,6 +38,7 @@ app.include_router(posts_router)
 app.include_router(comments_router)
 app.include_router(subscriptions_router)
 app.include_router(notifications_router)
+app.include_router(admin_router)
 
 
 @app.get("/health", response_model=HealthResponse)

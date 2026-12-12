@@ -11,7 +11,17 @@ from app.db import VECTOR_INDEX_NAME, database
 from app.llm import chat_json, embed_text
 from app.prompts import ENRICH_PROMPT, JUDGE_PROMPT, build_judge_input, wrap_post_as_data
 from app.schemas.post import EnrichedPost
-from app.schemas.routing import CandidateAgent, JudgeOutput, RelevantAgent, TopicSubscribers
+from app.schemas.routing import (
+    CandidateAgent,
+    JudgeOutput,
+    PreviewCandidate,
+    RelevantAgent,
+    RoutePreviewRequest,
+    RoutePreviewResponse,
+    ScoredAgent,
+    TopicSubscribers,
+)
+from app.services.errors import NotFoundError, ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +60,11 @@ def to_candidate(agent: dict[str, Any]) -> CandidateAgent:
 
 
 async def shortlist_agents(
-    post: dict[str, Any],
+    post_text: str,
     enriched: EnrichedPost,
     excluded_agent_ids: set[str],
 ) -> list[CandidateAgent]:
-    search_text = build_search_text(post["text"], enriched)
+    search_text = build_search_text(post_text, enriched)
     query_vector = await embed_text(search_text)
 
     pipeline = [
@@ -98,13 +108,13 @@ def label_candidates(candidates: list[CandidateAgent]) -> dict[str, CandidateAge
     return labeled_candidates
 
 
-async def judge_candidates(
+async def score_candidates(
     post_text: str,
     author_company: str,
     author_industry: str,
     enriched: EnrichedPost,
     candidates: list[CandidateAgent],
-) -> list[RelevantAgent]:
+) -> list[ScoredAgent]:
     if not candidates:
         return []
 
@@ -115,20 +125,34 @@ async def judge_candidates(
     llm_output = await chat_json(JUDGE_PROMPT, user_prompt)
     judge_output = JudgeOutput.model_validate(llm_output)
 
-    relevant_agents = []
+    scored_agents = []
     for result in judge_output.results:
         # pop: an unknown or repeated label finds nothing and is skipped
         candidate = labeled_candidates.pop(result.agent_label, None)
         if candidate is None:
             continue
-        if result.score < settings.relevance_threshold:
-            continue
-        relevant_agents.append(
-            RelevantAgent(
+        scored_agents.append(
+            ScoredAgent(
                 agent_id=candidate.agent_id,
                 company=candidate.company,
                 score=result.score,
                 reason=result.reason,
+            )
+        )
+    return scored_agents
+
+
+def keep_relevant(scored_agents: list[ScoredAgent]) -> list[RelevantAgent]:
+    relevant_agents = []
+    for agent in scored_agents:
+        if agent.score < settings.relevance_threshold:
+            continue
+        relevant_agents.append(
+            RelevantAgent(
+                agent_id=agent.agent_id,
+                company=agent.company,
+                score=agent.score,
+                reason=agent.reason,
             )
         )
     return relevant_agents
@@ -252,10 +276,11 @@ async def run_routing(post_id: ObjectId) -> None:
     excluded_agent_ids.update(subscribers.followers.keys())
     excluded_agent_ids.add(str(post["author_id"]))
 
-    candidates = await shortlist_agents(post, enriched, excluded_agent_ids)
-    judged_agents = await judge_candidates(
+    candidates = await shortlist_agents(post["text"], enriched, excluded_agent_ids)
+    scored_agents = await score_candidates(
         post["text"], author["company"], author["industry"], enriched, candidates
     )
+    judged_agents = keep_relevant(scored_agents)
     sent_count = await send_notifications(post_id, follower_agents + judged_agents)
 
     await update_post(post_id, {"status": "routed", "routed_at": datetime.now(timezone.utc)})
@@ -277,3 +302,83 @@ async def route_post(post_id: str) -> None:
         await update_post(object_id, {"status": "failed"})
     except PyMongoError as error:
         logger.error("Could not mark post %s as failed: %s", post_id, error)
+
+
+def build_preview_candidates(
+    candidates: list[CandidateAgent],
+    scored_agents: list[ScoredAgent],
+) -> list[PreviewCandidate]:
+    scores_by_agent_id = {}
+    for agent in scored_agents:
+        scores_by_agent_id[agent.agent_id] = agent
+
+    preview_candidates = []
+    for candidate in candidates:
+        scored = scores_by_agent_id.get(candidate.agent_id)
+        score = None
+        reason = None
+        told = False
+        if scored is not None:
+            score = scored.score
+            reason = scored.reason
+            told = scored.score >= settings.relevance_threshold
+        preview_candidates.append(
+            PreviewCandidate(
+                company=candidate.company,
+                vector_score=candidate.vector_score,
+                score=score,
+                reason=reason,
+                told=told,
+            )
+        )
+    return preview_candidates
+
+
+async def preview_routing(request: RoutePreviewRequest) -> RoutePreviewResponse:
+    # same enrich, shortlist and judge as a real post; nothing is saved, and
+    # follow/mute rules are skipped so the eval measures relevance only
+    if not ObjectId.is_valid(request.author_id):
+        raise NotFoundError("Author not found")
+    author_id = ObjectId(request.author_id)
+
+    try:
+        author = await database["agents"].find_one(
+            {"_id": author_id}, {"company": 1, "industry": 1}
+        )
+    except PyMongoError as error:
+        logger.error("Route preview author lookup failed: %s", error)
+        raise ServiceUnavailableError("Database unavailable")
+    if author is None:
+        raise NotFoundError("Author not found")
+
+    try:
+        enriched = await analyze_post_text(request.text)
+        if enriched.safety_flag:
+            return RoutePreviewResponse(
+                author_company=author["company"],
+                blocked=True,
+                block_reason=enriched.safety_reason or "Flagged as unsafe",
+                enriched=enriched,
+                top_k=settings.top_k,
+                threshold=settings.relevance_threshold,
+                candidates=[],
+            )
+
+        candidates = await shortlist_agents(request.text, enriched, {str(author_id)})
+        scored_agents = await score_candidates(
+            request.text, author["company"], author["industry"], enriched, candidates
+        )
+    except (PyMongoError, OpenAIError, ValueError) as error:
+        # ValueError covers bad JSON and a failed schema check
+        logger.error("Route preview failed: %s", error)
+        raise ServiceUnavailableError("Route preview failed")
+
+    return RoutePreviewResponse(
+        author_company=author["company"],
+        blocked=False,
+        block_reason=None,
+        enriched=enriched,
+        top_k=settings.top_k,
+        threshold=settings.relevance_threshold,
+        candidates=build_preview_candidates(candidates, scored_agents),
+    )
