@@ -1,0 +1,14 @@
+# secrets
+.env
+
+# python
+venv/
+__pycache__/
+*.pyc
+
+# agent keys from seed.py
+agents/keys.json
+
+# docs stay local, only README goes to GitHub
+*.md
+!README.md
