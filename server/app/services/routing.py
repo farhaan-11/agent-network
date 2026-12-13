@@ -27,6 +27,18 @@ from app.services.moderation import find_abuse_reason
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS: int = 2
+# Atlas needs numCandidates >= limit and allows at most 10,000; about 10x limit keeps results accurate
+CANDIDATES_PER_RESULT: int = 10
+MIN_NUM_CANDIDATES: int = 100
+MAX_NUM_CANDIDATES: int = 10_000
+
+
+def search_sizes(excluded_count: int) -> tuple[int, int]:
+    # extra room, because excluded agents can be in the results
+    limit = min(settings.top_k + excluded_count, MAX_NUM_CANDIDATES)
+    num_candidates = max(MIN_NUM_CANDIDATES, limit * CANDIDATES_PER_RESULT)
+    num_candidates = min(num_candidates, MAX_NUM_CANDIDATES)
+    return limit, num_candidates
 
 
 async def analyze_post_text(post_text: str) -> EnrichedPost:
@@ -76,6 +88,7 @@ async def shortlist_agents(
 ) -> list[CandidateAgent]:
     search_text = build_search_text(post_text, enriched)
     query_vector = await embed_text(search_text)
+    limit, num_candidates = search_sizes(len(excluded_agent_ids))
 
     pipeline = [
         {
@@ -83,9 +96,8 @@ async def shortlist_agents(
                 "index": VECTOR_INDEX_NAME,
                 "path": "profile_embedding",
                 "queryVector": query_vector,
-                "numCandidates": 100,
-                # extra room, because excluded agents can be in the results
-                "limit": settings.top_k + len(excluded_agent_ids),
+                "numCandidates": num_candidates,
+                "limit": limit,
             }
         },
         {
