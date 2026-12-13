@@ -14,6 +14,7 @@ from app.routes.comments import router as comments_router
 from app.routes.notifications import router as notifications_router
 from app.routes.posts import router as posts_router
 from app.routes.subscriptions import router as subscriptions_router
+from app.services.posts import fail_stuck_posts
 
 logging.basicConfig(level=logging.INFO)
 
@@ -27,6 +28,7 @@ class HealthResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await setup_indexes()
+    await fail_stuck_posts()
     yield
     await close_database()
     await close_openai()

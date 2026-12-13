@@ -308,12 +308,17 @@ async def route_post(post_id: str) -> None:
     object_id = ObjectId(post_id)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            await update_post(object_id, {"status": "routing"})
+            started_at = datetime.now(timezone.utc)
+            await update_post(object_id, {"status": "routing", "routing_started_at": started_at})
             await run_routing(object_id)
             return
         except (PyMongoError, OpenAIError, ValueError) as error:
             # ValueError covers bad JSON, a failed schema check and a missing post or author
             logger.error("Routing attempt %s failed for post %s: %s", attempt, post_id, error)
+        except Exception:
+            # a bug, not a passing outage: retry would fail the same way
+            logger.exception("Unexpected routing error for post %s", post_id)
+            break
 
     try:
         await update_post(object_id, {"status": "failed"})

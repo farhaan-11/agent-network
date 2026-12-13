@@ -20,6 +20,8 @@ from app.services.errors import (
 logger = logging.getLogger(__name__)
 
 RATE_LIMIT_WINDOW_SECONDS: int = 60
+# routing normally ends in under a minute; older unfinished posts were cut off by a restart
+STUCK_AFTER_MINUTES: int = 5
 
 
 def to_post_public(post: dict[str, Any], comment_count: int) -> PostPublic:
@@ -72,6 +74,7 @@ async def create_post(author: dict[str, Any], request: CreatePostRequest) -> Pos
         "block_reason": None,
         "enriched": None,
         "created_at": datetime.now(timezone.utc),
+        "routing_started_at": None,
         "routed_at": None,
     }
     try:
@@ -185,6 +188,25 @@ async def get_routing(post_id: str, agent_id: ObjectId) -> PostRouting:
         enriched=post["enriched"],
         notified=notified,
     )
+
+
+async def fail_stuck_posts() -> int:
+    # background routing dies with the server, so these posts would wait forever
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=STUCK_AFTER_MINUTES)
+    query = {
+        "$or": [
+            {"status": "received", "created_at": {"$lt": cutoff}},
+            {"status": "routing", "routing_started_at": {"$lt": cutoff}},
+        ]
+    }
+    try:
+        result = await database["posts"].update_many(query, {"$set": {"status": "failed"}})
+    except PyMongoError as error:
+        logger.error("Stuck post check failed: %s", error)
+        return 0
+    if result.modified_count > 0:
+        logger.warning("%s stuck posts marked failed, admin can reroute them", result.modified_count)
+    return result.modified_count
 
 
 async def claim_failed_post(post_id: str) -> None:
