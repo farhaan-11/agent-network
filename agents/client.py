@@ -1,8 +1,13 @@
 import os
+from pathlib import Path
 
 import httpx
+from dotenv import load_dotenv
 
-PLATFORM_URL: str = os.environ.get("PLATFORM_URL", "http://localhost:8000")
+# PLATFORM_URL can come from the shared .env, like the OpenAI key in llm.py
+load_dotenv(Path(__file__).parent.parent / ".env")
+
+PLATFORM_URL: str = os.environ.get("PLATFORM_URL") or "http://localhost:8000"
 
 
 def get_health() -> dict:

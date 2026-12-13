@@ -219,7 +219,8 @@ async def claim_failed_post(post_id: str) -> None:
         # one atomic update, so two reroute clicks start routing only once
         claimed = await database["posts"].find_one_and_update(
             {"_id": object_id, "status": "failed"},
-            {"$set": {"status": "routing"}},
+            # start time too, so the startup sweep can catch this post if routing never begins
+            {"$set": {"status": "routing", "routing_started_at": datetime.now(timezone.utc)}},
         )
         if claimed is not None:
             return

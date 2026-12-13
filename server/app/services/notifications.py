@@ -39,7 +39,11 @@ def to_notification_public(notification: dict[str, Any], post: dict[str, Any]) -
 
 
 async def find_posts_by_id(post_ids: list[ObjectId]) -> dict[ObjectId, dict[str, Any]]:
-    cursor = database["posts"].find({"_id": {"$in": post_ids}}, {"author_company": 1, "text": 1})
+    # a post that failed or is routing again is hidden, so its notifications wait
+    cursor = database["posts"].find(
+        {"_id": {"$in": post_ids}, "status": "routed"},
+        {"author_company": 1, "text": 1},
+    )
     posts_by_id = {}
     async for post in cursor:
         posts_by_id[post["_id"]] = post

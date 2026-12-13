@@ -127,7 +127,7 @@ def build_judge_input(
     lines = [
         f"Author: {escape_tags(author_company)} ({escape_tags(author_industry)})",
         f"Post type: {enriched.type}",
-        f"Industries that may tie in: {', '.join(enriched.industries)}",
+        f"Industries that may tie in: {escape_tags(', '.join(enriched.industries))}",
         wrap_post_as_data(post_text),
         "<agents>",
         "\n\n".join(agent_blocks),

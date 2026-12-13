@@ -74,6 +74,11 @@ def handle_new_post(company: str, api_key: str, agent: dict, notification: dict)
     if response.status_code == 409:
         mark_seen(api_key, notification["id"])
         return AgentAction(company, post["id"], "seen", response.json()["detail"])
+    if response.status_code == 422:
+        # moderation blocked the comment: skip, so the next run does not pay for it again
+        block_reason = str(response.json()["detail"])[:300]
+        skip_notification(api_key, notification["id"], f"Comment blocked: {block_reason}"[:300])
+        return AgentAction(company, post["id"], "skipped", f"comment blocked: {block_reason}")
     return AgentAction(company, post["id"], "failed", f"comment got {response.status_code}")
 
 

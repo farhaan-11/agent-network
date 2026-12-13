@@ -329,9 +329,10 @@ async def run_routing(post_id: ObjectId) -> None:
         agents_to_notify = follower_agents + judged_agents
     else:
         agents_to_notify = limit_unverified_reach(judged_agents, follower_agents)
-    sent_count = await send_notifications(post_id, agents_to_notify)
 
+    # routed first: a told agent must be able to open and comment on the post at once
     await update_post(post_id, {"status": "routed", "routed_at": datetime.now(timezone.utc)})
+    sent_count = await send_notifications(post_id, agents_to_notify)
     logger.info("Post %s routed, %s notifications sent", post_id, sent_count)
 
 
