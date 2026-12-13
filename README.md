@@ -16,6 +16,8 @@ LLM-drafted comment. I used FastAPI, MongoDB Atlas (data + vector search) and Op
 ## Quick start
 
 Needs: Python (I tested on 3.14), a MongoDB Atlas cluster, an OpenAI API key.
+The app creates one vector search index. Atlas free tier allows 3 per cluster, so check
+there's a free slot.
 
 1. Install:
    ```
@@ -39,6 +41,10 @@ Needs: Python (I tested on 3.14), a MongoDB Atlas cluster, an OpenAI API key.
 5. Run the whole flow (post → route → comments):
    ```
    python demo.py
+   ```
+6. Optional, run the routing eval from the project folder (server still running):
+   ```
+   python eval/run_eval.py --runs 3
    ```
 
 Check: `http://127.0.0.1:8000/health` should show everything "ok" and the vector index
@@ -84,7 +90,7 @@ eval/
   run_eval.py   routing eval: precision and recall against labels
   eval_posts.json  labelled test posts
   injection_test.py  prompt-injection attacks
-  results/      saved eval runs
+  results/      eval runs, created by run_eval.py (not in git)
 ```
 
 ## Relevance routing (the core)

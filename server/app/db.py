@@ -83,5 +83,10 @@ async def get_vector_index_status() -> str:
 async def setup_indexes() -> None:
     # regular indexes first: they also create the agents collection the vector index needs
     await create_regular_indexes()
-    if await get_vector_index_status() == "missing":
+    if await get_vector_index_status() != "missing":
+        return
+    try:
         await database["agents"].create_search_index(VECTOR_INDEX)
+    except PyMongoError as error:
+        # server still starts; /health shows the index as missing and routing fails until it exists
+        logger.error("Vector index could not be created: %s", error)
