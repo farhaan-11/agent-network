@@ -18,9 +18,9 @@ class ForbiddenError(Exception):
     pass
 
 
-class PostClosedError(Exception):
+class RateLimitError(Exception):
     pass
 
 
-class RateLimitError(Exception):
+class ContentBlockedError(Exception):
     pass

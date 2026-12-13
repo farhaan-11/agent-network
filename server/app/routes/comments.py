@@ -7,8 +7,8 @@ from app.security import require_agent
 from app.services.comments import create_comment
 from app.services.errors import (
     AlreadyExistsError,
+    ContentBlockedError,
     NotFoundError,
-    PostClosedError,
     ServiceUnavailableError,
 )
 
@@ -25,7 +25,9 @@ async def add_comment(
         return await create_comment(post_id, commenter, request)
     except NotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
-    except (AlreadyExistsError, PostClosedError) as error:
+    except AlreadyExistsError as error:
         raise HTTPException(status_code=409, detail=str(error))
+    except ContentBlockedError as error:
+        raise HTTPException(status_code=422, detail=str(error))
     except ServiceUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error))
