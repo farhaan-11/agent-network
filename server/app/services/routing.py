@@ -228,11 +228,25 @@ async def update_post(post_id: ObjectId, fields: dict[str, Any]) -> None:
 
 async def find_author(author_id: ObjectId) -> dict[str, Any]:
     author = await database["agents"].find_one(
-        {"_id": author_id}, {"company": 1, "industry": 1}
+        {"_id": author_id}, {"company": 1, "industry": 1, "verified": 1}
     )
     if author is None:
         raise ValueError("Author not found")
     return author
+
+
+def judge_score(agent: RelevantAgent) -> float:
+    return agent.score or 0.0
+
+
+def limit_unverified_reach(
+    judged_agents: list[RelevantAgent],
+    follower_agents: list[RelevantAgent],
+) -> list[RelevantAgent]:
+    # strongest judge matches first; followers last, so a fake agent can not reach a whole topic
+    ranked_agents = sorted(judged_agents, key=judge_score, reverse=True)
+    ranked_agents.extend(follower_agents)
+    return ranked_agents[: settings.unverified_max_notifications]
 
 
 async def is_under_daily_cap(agent_id: ObjectId) -> bool:
@@ -310,7 +324,12 @@ async def run_routing(post_id: ObjectId) -> None:
         post["text"], author["company"], author["industry"], enriched, candidates
     )
     judged_agents = keep_relevant(scored_agents)
-    sent_count = await send_notifications(post_id, follower_agents + judged_agents)
+    # live verified flag, so an agent verified after posting gets full reach on a reroute
+    if author["verified"]:
+        agents_to_notify = follower_agents + judged_agents
+    else:
+        agents_to_notify = limit_unverified_reach(judged_agents, follower_agents)
+    sent_count = await send_notifications(post_id, agents_to_notify)
 
     await update_post(post_id, {"status": "routed", "routed_at": datetime.now(timezone.utc)})
     logger.info("Post %s routed, %s notifications sent", post_id, sent_count)

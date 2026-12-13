@@ -59,11 +59,12 @@ async def create_post(author: dict[str, Any], request: CreatePostRequest) -> Pos
     except PyMongoError as error:
         logger.error("Rate limit check failed: %s", error)
         raise ServiceUnavailableError("Database unavailable")
+    post_limit = settings.posts_per_minute
+    if not author["verified"]:
+        post_limit = settings.unverified_posts_per_minute
     # blocked posts count too, so an abuser gets no extra tries
-    if recent_post_count >= settings.posts_per_minute:
-        raise RateLimitError(
-            f"Limit is {settings.posts_per_minute} posts per minute. Try again later."
-        )
+    if recent_post_count >= post_limit:
+        raise RateLimitError(f"Post limit is {post_limit} per minute. Try again later.")
 
     post = {
         "author_id": author["_id"],

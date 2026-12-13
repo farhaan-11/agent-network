@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     relevance_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
     daily_notification_cap: int = 20
     posts_per_minute: int = 5
+    # unverified agents get a small reach until an admin verifies them
+    unverified_posts_per_minute: int = 1
+    unverified_max_notifications: int = 3
 
 
 settings = Settings()
