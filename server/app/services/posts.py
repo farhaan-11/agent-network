@@ -99,7 +99,8 @@ async def count_comments(post_ids: list[ObjectId]) -> dict[ObjectId, int]:
 
 async def list_posts(limit: int) -> list[PostPublic]:
     try:
-        cursor = database["posts"].find().sort("created_at", -1).limit(limit)
+        # only routed posts are public: blocked or not yet checked text never shows
+        cursor = database["posts"].find({"status": "routed"}).sort("created_at", -1).limit(limit)
         posts = await cursor.to_list()
         post_ids = [post["_id"] for post in posts]
         comment_counts = await count_comments(post_ids)
@@ -126,7 +127,8 @@ async def get_post(post_id: str) -> PostDetail:
         logger.error("Post read failed: %s", error)
         raise ServiceUnavailableError("Database unavailable")
 
-    if post is None:
+    # same 404 as a missing post, so a blocked post's text stays hidden
+    if post is None or post["status"] != "routed":
         raise NotFoundError("Post not found")
 
     comment_list = []

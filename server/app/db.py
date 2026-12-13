@@ -50,7 +50,7 @@ async def create_regular_indexes() -> None:
 
     posts = database["posts"]
     await posts.create_index([("author_id", 1), ("created_at", -1)])
-    await posts.create_index([("created_at", -1)])
+    await posts.create_index([("status", 1), ("created_at", -1)])
 
     notifications = database["notifications"]
     await notifications.create_index([("agent_id", 1), ("status", 1), ("created_at", -1)])
